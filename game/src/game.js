@@ -1,0 +1,321 @@
+// game.js — Labirin Cahaya: state machine, levels, timer, score, movement.
+// Phases: 'title' -> 'playing' -> 'levelClear' -> 'playing' ... -> 'won' | 'lost'.
+
+import { generateMaze, makeRng, pickFarCell } from './maze.js';
+import { createInput, pathForClick } from './input.js';
+import { createGuard, updateGuards, guardTouchesPlayer, relocateGuard } from './guards.js';
+import { drawMaze, drawMinimap, fitCellSize } from './render.js';
+import { sfx, unlockAudio, toggleMute } from './audio.js';
+
+export const LEVELS = [
+  { cols: 15, rows: 13, guards: 2, guardSpeed: 1.2, timeLimit: 90, name: 'Cahaya Pagi' },
+  { cols: 19, rows: 15, guards: 3, guardSpeed: 1.6, timeLimit: 120, name: 'Cahaya Senja' },
+  { cols: 23, rows: 17, guards: 4, guardSpeed: 1.7, timeLimit: 150, name: 'Cahaya Tengah Malam' },
+];
+const KEYS_PER_LEVEL = 3;
+const START_LIVES = 3;
+const MOVE_CELLS_PER_SECOND = 7;
+
+const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+
+export function createGame(elements) {
+  const { canvas, minimap, hud, overlay, status } = elements;
+  const ctx = canvas.getContext('2d');
+  const mapCtx = minimap.getContext('2d');
+
+  const seedParam = new URLSearchParams(location.search).get('seed');
+  const baseSeed = seedParam ? Number(seedParam) >>> 0 : (Date.now() % 2147483647);
+
+  const state = {
+    phase: 'title', // title | playing | levelClear | won | lost
+    levelIndex: 0,
+    maze: null,
+    cell: 28,
+    player: { x: 0.5, y: 0.5, cellX: 0, cellY: 0, targetX: 0, targetY: 0 },
+    pathQueue: [],
+    keys: [],
+    keysCollected: 0,
+    keysTotal: KEYS_PER_LEVEL,
+    exitCell: [0, 0],
+    guards: [],
+    explored: new Set(),
+    lives: START_LIVES,
+    score: 0,
+    timeLeft: 0,
+    invulnerableUntil: 0,
+    levelClearAt: 0,
+    runStartedAt: 0,
+    totalSeconds: 0,
+  };
+
+  const input = createInput(canvas, (px, py) => {
+    if (state.phase !== 'playing' || !state.maze) return;
+    const path = pathForClick(state.maze, state.cell, px, py,
+      [state.player.cellX, state.player.cellY]);
+    if (path.length > 0) state.pathQueue = path;
+  });
+
+  function setOverlay(title, text, button, stats) {
+    overlay.title.textContent = title;
+    overlay.text.textContent = text;
+    overlay.button.textContent = button;
+    overlay.stats.textContent = stats || '';
+    overlay.root.classList.remove('hidden');
+  }
+  function hideOverlay() {
+    overlay.root.classList.add('hidden');
+  }
+  function setStatus(text) {
+    status.textContent = text;
+    elements.srStatus.textContent = text;
+  }
+
+  function buildLevel(index) {
+    const cfg = LEVELS[index];
+    const rng = makeRng(baseSeed + index * 7919);
+    const maze = generateMaze(cfg.cols, cfg.rows, rng);
+    const start = [0, 0];
+    const exit = [cfg.cols - 1, cfg.rows - 1];
+    const banned = [start, exit];
+    const keys = [];
+    for (let i = 0; i < KEYS_PER_LEVEL; i++) {
+      const cell = pickFarCell(maze, rng, start, 6 + i * 4, banned);
+      banned.push(cell);
+      keys.push({ cell, taken: false });
+    }
+    const guards = [];
+    for (let i = 0; i < cfg.guards; i++) {
+      const cell = pickFarCell(maze, rng, start, 5, banned);
+      banned.push(cell);
+      guards.push(createGuard(maze, rng, cell, cfg.guardSpeed, 6 + i * 2));
+    }
+    state.rng = rng;
+    state.maze = maze;
+    state.cell = fitCellSize(maze, canvas.width, canvas.height);
+    state.player = { x: 0.5, y: 0.5, cellX: 0, cellY: 0, targetX: 0, targetY: 0 };
+    state.pathQueue = [];
+    state.keys = keys;
+    state.keysCollected = 0;
+    state.exitCell = exit;
+    state.guards = guards;
+    state.explored = new Set(['0,0']);
+    state.timeLeft = cfg.timeLimit;
+    state.lives = START_LIVES; // fresh lives each level: one bad level never ends the run
+    state.invulnerableUntil = 0;
+    input.clear();
+  }
+
+  function revealAroundPlayer() {
+    const px = Math.floor(state.player.x);
+    const py = Math.floor(state.player.y);
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const x = px + dx;
+        const y = py + dy;
+        if (x < 0 || y < 0 || x >= state.maze.cols || y >= state.maze.rows) continue;
+        if (Math.abs(dx) + Math.abs(dy) <= 2) state.explored.add(`${x},${y}`);
+      }
+    }
+  }
+
+  function startRun() {
+    unlockAudio();
+    state.score = 0;
+    state.lives = START_LIVES;
+    state.levelIndex = 0;
+    state.totalSeconds = 0;
+    state.runStartedAt = performance.now();
+    buildLevel(0);
+    state.phase = 'playing';
+    hideOverlay();
+    sfx.level();
+    setStatus(`Level 1: ${LEVELS[0].name}. Kumpulkan 3 kunci, lalu capai pintu keluar.`);
+  }
+
+  function finishLevel() {
+    const bonus = 500 + Math.ceil(state.timeLeft) * 10;
+    state.score += bonus;
+    state.totalSeconds = (performance.now() - state.runStartedAt) / 1000;
+    sfx.win();
+    if (state.levelIndex + 1 >= LEVELS.length) {
+      state.phase = 'won';
+      setOverlay('KAMU MENANG!',
+        'Semua labirin ditaklukkan. Cahaya kembali menyala di setiap sudut.',
+        'MAIN LAGI',
+        `Skor akhir: ${state.score}\nWaktu total: ${state.totalSeconds.toFixed(1)} detik\nNyawa tersisa: ${state.lives}`);
+      setStatus(`Menang! Skor akhir ${state.score}.`);
+      return;
+    }
+    state.phase = 'levelClear';
+    state.levelClearAt = performance.now();
+    setOverlay(`LEVEL ${state.levelIndex + 1} SELESAI!`,
+      `Bonus level: +${bonus}. Labirin berikutnya lebih besar, penjaganya lebih cepat.`,
+      'LANJUT',
+      `Skor: ${state.score}`);
+    setStatus(`Level ${state.levelIndex + 1} selesai, bonus +${bonus}.`);
+  }
+
+  function loseRun(reason) {
+    state.phase = 'lost';
+    sfx.lose();
+    setOverlay('WAKTU HABIS — KAMU KALAH', reason, 'COBA LAGI',
+      `Skor: ${state.score}\nLevel tercapai: ${state.levelIndex + 1} dari ${LEVELS.length}`);
+    setStatus(`Kalah: ${reason}`);
+  }
+
+  function stepPlayer(dt) {
+    const p = state.player;
+    const atTarget = Math.abs(p.x - (p.targetX + 0.5)) < 0.001
+      && Math.abs(p.y - (p.targetY + 0.5)) < 0.001;
+    if (atTarget) {
+      p.cellX = p.targetX;
+      p.cellY = p.targetY;
+      // Next step: follow the click path, else the held key.
+      let next = null;
+      if (state.pathQueue.length > 0) next = state.pathQueue.shift();
+      else {
+        const dir = input.heldDirection();
+        if (dir) {
+          const [dx, dy] = DIRS[dir];
+          const nx = p.cellX + dx;
+          const ny = p.cellY + dy;
+          const wallIndex = { up: 0, right: 1, down: 2, left: 3 }[dir];
+          if (nx >= 0 && nx < state.maze.cols && ny >= 0 && ny < state.maze.rows
+            && !state.maze.walls[p.cellY][p.cellX][wallIndex]) {
+            next = [nx, ny];
+          }
+        }
+      }
+      if (next) {
+        p.targetX = next[0];
+        p.targetY = next[1];
+      } else {
+        return; // standing still
+      }
+    }
+    const tx = p.targetX + 0.5;
+    const ty = p.targetY + 0.5;
+    const dx = tx - p.x;
+    const dy = ty - p.y;
+    const dist = Math.hypot(dx, dy);
+    const step = MOVE_CELLS_PER_SECOND * dt;
+    if (dist <= step) {
+      p.x = tx;
+      p.y = ty;
+    } else {
+      p.x += (dx / dist) * step;
+      p.y += (dy / dist) * step;
+    }
+    revealAroundPlayer();
+  }
+
+  function checkPickups() {
+    const p = state.player;
+    for (const k of state.keys) {
+      if (k.taken) continue;
+      if (k.cell[0] === p.cellX && k.cell[1] === p.cellY) {
+        k.taken = true;
+        state.keysCollected++;
+        state.score += 100;
+        sfx.key();
+        if (state.keysCollected >= state.keysTotal) {
+          sfx.unlock();
+          setStatus('Semua kunci terkumpul! Pintu keluar terbuka — capai portal emas!');
+        } else {
+          setStatus(`Kunci ${state.keysCollected} dari ${state.keysTotal} didapat! +100 skor.`);
+        }
+      }
+    }
+    if (state.keysCollected >= state.keysTotal
+      && p.cellX === state.exitCell[0] && p.cellY === state.exitCell[1]) {
+      finishLevel();
+    }
+  }
+
+  function checkGuards(nowMs) {
+    if (nowMs < state.invulnerableUntil) return;
+    const hit = guardTouchesPlayer(state.guards, state.player.x, state.player.y);
+    if (!hit) return;
+    state.lives--;
+    state.timeLeft = Math.max(0, state.timeLeft - 5);
+    sfx.guardHit();
+    // The guard is sent far away and the player keeps their place, so one
+    // catch costs a life and time but never the whole run's progress.
+    relocateGuard(state.maze, state.rng, hit,
+      [state.player.cellX, state.player.cellY], LEVELS[state.levelIndex].guardSpeed);
+    state.invulnerableUntil = nowMs + 3000;
+    if (state.lives <= 0) {
+      loseRun('Penjaga menangkapmu untuk terakhir kalinya. Nyawamu habis.');
+      return;
+    }
+    setStatus(`Penjaga menangkapmu! Nyawa tersisa ${state.lives}, waktu −5 detik.`);
+  }
+
+  function update(dt, nowMs) {
+    if (state.phase !== 'playing') return;
+    state.timeLeft -= dt;
+    if (state.timeLeft <= 0) {
+      state.timeLeft = 0;
+      loseRun('Waktu habis sebelum kamu mencapai pintu keluar.');
+      return;
+    }
+    stepPlayer(dt);
+    updateGuards(state.guards, dt, state.player);
+    checkPickups();
+    if (state.phase === 'playing') checkGuards(nowMs);
+  }
+
+  function render(nowMs) {
+    if (!state.maze) return;
+    drawMaze(ctx, state.maze, state.cell, state, nowMs);
+    drawMinimap(mapCtx, state.maze, state);
+    hud.level.textContent = `${state.levelIndex + 1} · ${LEVELS[state.levelIndex].name}`;
+    hud.time.textContent = String(Math.ceil(state.timeLeft));
+    hud.score.textContent = String(state.score);
+    hud.keys.textContent = `${state.keysCollected} / ${state.keysTotal}`;
+    hud.lives.textContent = '♥'.repeat(Math.max(0, state.lives)) + '♡'.repeat(Math.max(0, START_LIVES - state.lives));
+  }
+
+  let lastNow = performance.now();
+  function frame(nowMs) {
+    const dt = Math.min(0.05, (nowMs - lastNow) / 1000);
+    lastNow = nowMs;
+    update(dt, nowMs);
+    render(nowMs);
+    requestAnimationFrame(frame);
+  }
+
+  overlay.button.addEventListener('click', () => {
+    unlockAudio();
+    if (state.phase === 'title' || state.phase === 'won' || state.phase === 'lost') {
+      startRun();
+    } else if (state.phase === 'levelClear') {
+      state.levelIndex++;
+      buildLevel(state.levelIndex);
+      state.phase = 'playing';
+      hideOverlay();
+      sfx.level();
+      setStatus(`Level ${state.levelIndex + 1}: ${LEVELS[state.levelIndex].name}.`);
+    }
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.code === 'Enter' && state.phase !== 'playing') {
+      overlay.button.click();
+    }
+    if (event.code === 'KeyM') {
+      const muted = toggleMute();
+      setStatus(muted ? 'Suara dimatikan (M).' : 'Suara dinyalakan (M).');
+    }
+  });
+
+  // Title screen shows level 1 behind the overlay so the first screenshot reads well.
+  buildLevel(0);
+  setOverlay('LABIRIN CAHAYA',
+    'Jelajahi labirin neon. Kumpulkan 3 kunci untuk membuka pintu keluar sebelum waktu habis. ' +
+    'Hindari penjaga — sentuhan mereka merenggut nyawa dan waktumu.',
+    'MULAI');
+  setStatus('Tekan MULAI atau Enter untuk bermain.');
+  requestAnimationFrame(frame);
+
+  return { state, startRun, buildLevel };
+}
