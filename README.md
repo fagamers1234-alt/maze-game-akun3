@@ -1,0 +1,53 @@
+# Labirin Cahaya
+
+![Bounty](https://make.fun/badge/best-maze-game-20261212-1200.svg)
+![Rank](https://make.fun/badge/best-maze-game-20261212-1200/fagamers1234-alt/maze-game-akun3/rank.svg)
+![Reward](https://make.fun/badge/best-maze-game-20261212-1200/fagamers1234-alt/maze-game-akun3/reward.svg)
+
+A neon procedural maze game built for the [make.fun best maze game bounty](https://make.fun/bounty/best-maze-game-20261212-1200).
+
+## How to play
+
+Explore a glowing maze, collect **3 keys** to unlock the exit portal, and reach it before the timer runs out. Patrolling guards cost you a life and 5 seconds when they catch you — but a guard that spots you coming head-on turns around, so a wrong turn is survivable if you keep moving.
+
+- **Move:** WASD / arrow keys, or click anywhere in the maze to walk there
+- **Goal:** 3 keys → exit portal → next level (3 levels, bigger mazes and faster guards)
+- **Score:** +100 per key, level bonus 500 + 10 per second left
+- **Minimap:** fills in as you explore; keys and the exit appear once discovered
+- **Sound:** synthesized WebAudio effects (M to mute), no audio files
+
+## Run it
+
+Static files only — no build step, no network:
+
+```sh
+# serve game/ with any static server, then open http://localhost:8080
+node serve.mjs   # serves game/ on :8080 (dev helper in this repo)
+```
+
+Or open `game/index.html` through any static HTTP server. `?seed=<number>` in the URL plays a fixed maze layout (handy for replays and screenshots).
+
+## Layout
+
+- `game/index.html` + `game/style.css` — page, HUD, minimap panel
+- `game/src/maze.js` — procedural maze generation (recursive backtracker) + BFS pathfinding
+- `game/src/input.js` — keyboard and click-to-move input
+- `game/src/guards.js` — patrolling guards that retreat from head-on meetings
+- `game/src/render.js` — neon maze, player, keys, exit portal, minimap drawing
+- `game/src/audio.js` — WebAudio sound effects, no audio files
+- `game/src/game.js` — state machine, levels, timer, score, movement
+- `game/src/main.js` — bootstrap + read-only debug handle for playtests
+- `main.ts` — hand-in program: copies `game/` and `screenshots/` to `/output` and writes `dossier.json`
+- `vendor/makefun-game.ts` — the kit's dossier library, unchanged
+
+## Hand in
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+```
+
+Run it twice: both runs must write byte-identical output.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
