@@ -27,6 +27,11 @@ html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
 #minimap { width: 168px; height: 168px; background: rgba(4, 8, 18, 0.92);
   border: 1px solid var(--neon-soft); border-radius: 6px; }
 #minimap-label { font-size: 11px; letter-spacing: 2px; color: var(--muted); }
+#objective { background: var(--panel); border: 1px solid var(--neon-soft);
+  border-radius: 6px; padding: 8px 10px; }
+#objective-label { font-size: 11px; letter-spacing: 2px; color: var(--muted); }
+#obj-keys { font-size: 20px; color: var(--gold); letter-spacing: 4px; margin: 4px 0 2px; }
+#obj-goal { font-size: 12px; line-height: 1.5; color: var(--text); margin: 0; }
 .legend { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 0; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; }
 .dot.player { background: #c8fff0; box-shadow: 0 0 6px #7dffd4; }

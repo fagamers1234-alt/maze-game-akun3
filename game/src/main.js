@@ -22,7 +22,14 @@ const game = createGame({
   },
   status: document.getElementById('status'),
   srStatus: document.getElementById('sr-status'),
+  objKeys: document.getElementById('obj-keys'),
+  objGoal: document.getElementById('obj-goal'),
 });
+
+// ?stage=<name> stages a mid-game moment for a screenshot; the game keeps
+// running and stays playable from there. Without it the title screen shows.
+const stageParam = new URLSearchParams(location.search).get('stage');
+if (stageParam) game.stage(stageParam);
 
 // Read-only state for playtesting and screenshots (never changes the game).
 window.__labirin = {
@@ -37,4 +44,5 @@ window.__labirin = {
   get exitCell() { return game.state.exitCell; },
   get cellSize() { return game.state.cell; },
   get exploredCount() { return game.state.explored.size; },
+  get stage() { return new URLSearchParams(location.search).get('stage'); },
 };

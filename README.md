@@ -12,6 +12,8 @@ Explore a glowing maze, collect **3 keys** to unlock the exit portal, and reach 
 
 - **Move:** WASD / arrow keys, or click anywhere in the maze to walk there
 - **Goal:** 3 keys → exit portal → next level (3 levels, bigger mazes and faster guards)
+- **Levels:** each level has its own colour theme — dawn cyan, dusk violet, midnight emerald
+- **Objective arrow:** a gold arrow above the player always points at the next key, or at the exit once all keys are taken
 - **Score:** +100 per key, level bonus 500 + 10 per second left
 - **Minimap:** fills in as you explore; keys and the exit appear once discovered
 - **Sound:** synthesized WebAudio effects (M to mute), no audio files
@@ -25,7 +27,7 @@ Static files only — no build step, no network:
 node serve.mjs   # serves game/ on :8080 (dev helper in this repo)
 ```
 
-Or open `game/index.html` through any static HTTP server. `?seed=<number>` in the URL plays a fixed maze layout (handy for replays and screenshots).
+Or open `game/index.html` through any static HTTP server. `?seed=<number>` in the URL plays a fixed maze layout (handy for replays and screenshots). `?stage=cover|chase|portal|atlas` stages a mid-game moment for a screenshot — the game keeps running and stays playable from there.
 
 ## Layout
 
@@ -34,6 +36,7 @@ Or open `game/index.html` through any static HTTP server. `?seed=<number>` in th
 - `game/src/input.js` — keyboard and click-to-move input
 - `game/src/guards.js` — patrolling guards that retreat from head-on meetings
 - `game/src/render.js` — neon maze, player, keys, exit portal, minimap drawing
+- `game/src/themes.js` — one colour theme per level
 - `game/src/audio.js` — WebAudio sound effects, no audio files
 - `game/src/game.js` — state machine, levels, timer, score, movement
 - `game/src/main.js` — bootstrap + read-only debug handle for playtests

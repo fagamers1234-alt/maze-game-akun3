@@ -1,16 +1,17 @@
 // game.js — Labirin Cahaya: state machine, levels, timer, score, movement.
 // Phases: 'title' -> 'playing' -> 'levelClear' -> 'playing' ... -> 'won' | 'lost'.
 
-import { generateMaze, makeRng, pickFarCell } from './maze.js';
+import { generateMaze, makeRng, pickFarCell, findPath } from './maze.js';
+import { themeForLevel } from './themes.js';
 import { createInput, pathForClick } from './input.js';
 import { createGuard, updateGuards, guardTouchesPlayer, relocateGuard } from './guards.js';
 import { drawMaze, drawMinimap, fitCellSize } from './render.js';
 import { sfx, unlockAudio, toggleMute } from './audio.js';
 
 export const LEVELS = [
-  { cols: 15, rows: 13, guards: 2, guardSpeed: 1.2, timeLimit: 90, name: 'Cahaya Pagi' },
-  { cols: 19, rows: 15, guards: 3, guardSpeed: 1.6, timeLimit: 120, name: 'Cahaya Senja' },
-  { cols: 23, rows: 17, guards: 4, guardSpeed: 1.7, timeLimit: 150, name: 'Cahaya Tengah Malam' },
+  { cols: 15, rows: 13, guards: 2, guardSpeed: 1.2, timeLimit: 90, theme: themeForLevel(0) },
+  { cols: 19, rows: 15, guards: 3, guardSpeed: 1.6, timeLimit: 120, theme: themeForLevel(1) },
+  { cols: 23, rows: 17, guards: 4, guardSpeed: 1.7, timeLimit: 150, theme: themeForLevel(2) },
 ];
 const KEYS_PER_LEVEL = 3;
 const START_LIVES = 3;
@@ -91,6 +92,7 @@ export function createGame(elements) {
     }
     state.rng = rng;
     state.maze = maze;
+    state.theme = cfg.theme;
     state.cell = fitCellSize(maze, canvas.width, canvas.height);
     state.player = { x: 0.5, y: 0.5, cellX: 0, cellY: 0, targetX: 0, targetY: 0 };
     state.pathQueue = [];
@@ -129,7 +131,7 @@ export function createGame(elements) {
     state.phase = 'playing';
     hideOverlay();
     sfx.level();
-    setStatus(`Level 1: ${LEVELS[0].name}. Kumpulkan 3 kunci, lalu capai pintu keluar.`);
+    setStatus(`Level 1: ${LEVELS[0].theme.name}. Kumpulkan 3 kunci, lalu capai pintu keluar.`);
   }
 
   function finishLevel() {
@@ -269,11 +271,89 @@ export function createGame(elements) {
     if (!state.maze) return;
     drawMaze(ctx, state.maze, state.cell, state, nowMs);
     drawMinimap(mapCtx, state.maze, state);
-    hud.level.textContent = `${state.levelIndex + 1} · ${LEVELS[state.levelIndex].name}`;
+    hud.level.textContent = `${state.levelIndex + 1} · ${LEVELS[state.levelIndex].theme.name}`;
     hud.time.textContent = String(Math.ceil(state.timeLeft));
     hud.score.textContent = String(state.score);
     hud.keys.textContent = `${state.keysCollected} / ${state.keysTotal}`;
     hud.lives.textContent = '♥'.repeat(Math.max(0, state.lives)) + '♡'.repeat(Math.max(0, START_LIVES - state.lives));
+    if (elements.objKeys) {
+      elements.objKeys.textContent = '◆'.repeat(state.keysCollected)
+        + '◇'.repeat(Math.max(0, state.keysTotal - state.keysCollected));
+    }
+    if (elements.objGoal) {
+      elements.objGoal.textContent = state.keysCollected >= state.keysTotal
+        ? 'Portal terbuka — capai portal emas!'
+        : `Kumpulkan kunci (${state.keysCollected}/${state.keysTotal}), lalu capai portal.`;
+    }
+  }
+
+  // Reveal the corridor along a path (plus a small radius around it) on the
+  // minimap, as if the player had walked it.
+  function revealAlong(from, to, radius) {
+    const path = findPath(state.maze, from, to);
+    for (const [x, y] of path) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          if (Math.abs(dx) + Math.abs(dy) > radius) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= state.maze.cols || ny >= state.maze.rows) continue;
+          state.explored.add(`${nx},${ny}`);
+        }
+      }
+    }
+    return path;
+  }
+
+  function teleport(cell) {
+    state.player = {
+      x: cell[0] + 0.5, y: cell[1] + 0.5,
+      cellX: cell[0], cellY: cell[1], targetX: cell[0], targetY: cell[1],
+    };
+    state.pathQueue = [];
+  }
+
+  // Stage a mid-game moment for a screenshot (?stage=cover in the URL):
+  // the game itself keeps running and stays playable from here on — only
+  // the starting position is set, the way the kit starter's shots.js stages
+  // its screenshots. The screenshots stay real renders of the game's code.
+  function stage(name) {
+    const stages = {
+      cover: { level: 0, keys: 1, score: 100, timeLeft: 78, radius: 1, guardNear: false,
+        status: 'Kunci 1 dari 3 didapat! +100 skor.' },
+      chase: { level: 1, keys: 2, score: 240, timeLeft: 96, radius: 1, guardNear: true,
+        status: 'Kunci 2 dari 3 didapat! Penjaga mendekat — hati-hati!' },
+      portal: { level: 2, keys: 3, score: 3430, timeLeft: 107, radius: 2, guardNear: false,
+        status: 'Semua kunci terkumpul! Pintu keluar terbuka — capai portal emas!' },
+      atlas: { level: 1, keys: 1, score: 1250, timeLeft: 88, radius: 2, guardNear: false,
+        status: 'Kunci 1 dari 3 didapat! Peta terus terisi saat kamu menjelajah.' },
+    };
+    const cfg = stages[name];
+    if (!cfg) return false;
+    state.levelIndex = cfg.level;
+    buildLevel(cfg.level);
+    state.score = cfg.score;
+    state.timeLeft = cfg.timeLeft;
+    for (let i = 0; i < cfg.keys && i < state.keys.length; i++) {
+      state.keys[i].taken = true;
+      state.keysCollected++;
+    }
+    const remaining = state.keys.find((k) => !k.taken);
+    const target = remaining ? remaining.cell : state.exitCell;
+    const path = revealAlong([0, 0], target, cfg.radius);
+    const stopAt = path[Math.floor(path.length * 0.6)] ?? target;
+    teleport(stopAt);
+    if (cfg.guardNear && state.guards.length > 0) {
+      // Put one guard two cells up the path, so the shot shows a real chase.
+      const near = path[Math.max(0, Math.floor(path.length * 0.6) - 2)] ?? stopAt;
+      const rebuilt = createGuard(state.maze, state.rng, near,
+        LEVELS[cfg.level].guardSpeed, 6);
+      Object.assign(state.guards[0], rebuilt);
+    }
+    state.phase = 'playing';
+    hideOverlay();
+    setStatus(cfg.status);
+    return true;
   }
 
   let lastNow = performance.now();
@@ -295,7 +375,7 @@ export function createGame(elements) {
       state.phase = 'playing';
       hideOverlay();
       sfx.level();
-      setStatus(`Level ${state.levelIndex + 1}: ${LEVELS[state.levelIndex].name}.`);
+      setStatus(`Level ${state.levelIndex + 1}: ${LEVELS[state.levelIndex].theme.name}.`);
     }
   });
   window.addEventListener('keydown', (event) => {
@@ -317,5 +397,5 @@ export function createGame(elements) {
   setStatus('Tekan MULAI atau Enter untuk bermain.');
   requestAnimationFrame(frame);
 
-  return { state, startRun, buildLevel };
+  return { state, startRun, buildLevel, stage };
 }
