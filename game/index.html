@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Labirin Cahaya — Maze Game</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="wrap">
+  <header id="hud">
+    <div class="hud-item"><span class="label">LEVEL</span><span id="hud-level">1</span></div>
+    <div class="hud-item"><span class="label">WAKTU</span><span id="hud-time">90</span></div>
+    <div class="hud-item"><span class="label">SKOR</span><span id="hud-score">0</span></div>
+    <div class="hud-item"><span class="label">KUNCI</span><span id="hud-keys">0 / 3</span></div>
+    <div class="hud-item"><span class="label">NYAWA</span><span id="hud-lives">♥♥♥</span></div>
+  </header>
+  <div id="stage">
+    <div id="game-wrap">
+      <canvas id="game" width="840" height="640" aria-label="Labirin Cahaya: kumpulkan 3 kunci lalu capai pintu keluar"></canvas>
+    </div>
+    <aside id="side">
+      <div id="minimap-label">PETA</div>
+      <canvas id="minimap" width="168" height="168" aria-label="Minimap: peta yang terisi saat kamu menjelajah"></canvas>
+      <p class="legend">Peta terisi saat kamu menjelajah.<br>
+      <span class="dot player"></span> kamu &nbsp; <span class="dot key"></span> kunci<br>
+      <span class="dot exit"></span> pintu keluar &nbsp; <span class="dot guard"></span> penjaga</p>
+      <p class="legend">Klik di labirin untuk berjalan ke sana, atau pakai WASD / panah.</p>
+    </aside>
+    <div id="overlay" class="screen">
+      <h1 id="overlay-title">LABIRIN CAHAYA</h1>
+      <p id="overlay-text">Jelajahi labirin neon. Kumpulkan <b>3 kunci</b> untuk membuka pintu keluar
+      sebelum waktu habis. Hindari penjaga — sentuhan mereka merenggut nyawa dan waktumu.</p>
+      <p id="overlay-stats"></p>
+      <button id="overlay-button">MULAI</button>
+      <p class="hint">Gerak: WASD / panah, atau klik di labirin untuk berjalan ke sana.<br>
+      Suara: WebAudio (tanpa file eksternal). Level 1–3 makin besar dan makin cepat.</p>
+    </div>
+  </div>
+  <footer id="bar">
+    <span id="status">Tekan MULAI atau Enter untuk bermain.</span>
+  </footer>
+</div>
+<p id="sr-status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
