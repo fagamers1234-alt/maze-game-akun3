@@ -31,6 +31,18 @@ const game = createGame({
 const stageParam = new URLSearchParams(location.search).get('stage');
 if (stageParam) game.stage(stageParam);
 
+// On-screen D-pad (touch / narrow screens): hold a direction to walk it.
+for (const btn of document.querySelectorAll('#dpad button')) {
+  const dir = btn.dataset.dir;
+  const press = (event) => { event.preventDefault(); game.input.setDirection(dir, true); };
+  const release = (event) => { event.preventDefault(); game.input.setDirection(dir, false); };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('pointerleave', release);
+  btn.addEventListener('contextmenu', (event) => event.preventDefault());
+}
+
 // Read-only state for playtesting and screenshots (never changes the game).
 window.__labirin = {
   get phase() { return game.state.phase; },
@@ -45,4 +57,14 @@ window.__labirin = {
   get cellSize() { return game.state.cell; },
   get exploredCount() { return game.state.explored.size; },
   get stage() { return new URLSearchParams(location.search).get('stage'); },
+  get guards() { return game.state.guards.length; },
+  get chasers() { return game.state.guards.filter((g) => g.chase).length; },
+  get trailLength() { return game.state.trail.length; },
+  get bannerActive() {
+    return game.state.phase === 'playing' && game.state.keysCollected === 0
+      && performance.now() < game.state.bannerUntil;
+  },
+  get clickMarkAge() {
+    return game.state.clickMark ? performance.now() - game.state.clickMark.at : null;
+  },
 };

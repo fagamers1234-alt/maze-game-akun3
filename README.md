@@ -10,12 +10,13 @@ A neon procedural maze game built for the [make.fun best maze game bounty](https
 
 Explore a glowing maze, collect **3 keys** to unlock the exit portal, and reach it before the timer runs out. Patrolling guards cost you a life and 5 seconds when they catch you — but a guard that spots you coming head-on turns around, so a wrong turn is survivable if you keep moving.
 
-- **Move:** WASD / arrow keys, or click anywhere in the maze to walk there
-- **Goal:** 3 keys → exit portal → next level (3 levels, bigger mazes and faster guards)
-- **Levels:** each level has its own colour theme — dawn cyan, dusk violet, midnight emerald
+- **Move:** WASD / arrow keys, on-screen D-pad (touch / narrow screens), or click anywhere in the maze to walk there — a gold ring marks the click and dots trace the path
+- **Goal:** 3 keys → exit portal → next level (3 levels, bigger mazes and faster guards). A banner states the goal in the first seconds of each level; the portal stays locked (grey, padlock, TERKUNCI) until all 3 keys are taken, then glows gold with KELUAR
+- **Levels:** level 1 is a small tutorial maze with one slow guard; level 2 is bigger with two guards; level 3 is the biggest with three fast guards **plus a chaser that hunts the player** (orange, marked "!")
 - **Objective arrow:** a gold arrow above the player always points at the next key, or at the exit once all keys are taken
 - **Score:** +100 per key, level bonus 500 + 10 per second left
 - **Minimap:** fills in as you explore; keys and the exit appear once discovered
+- **Controls:** pause with P / Esc, restart the level with R, mute with M
 - **Sound:** synthesized WebAudio effects (M to mute), no audio files
 
 ## Run it

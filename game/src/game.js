@@ -4,14 +4,18 @@
 import { generateMaze, makeRng, pickFarCell, findPath } from './maze.js';
 import { themeForLevel } from './themes.js';
 import { createInput, pathForClick } from './input.js';
-import { createGuard, updateGuards, guardTouchesPlayer, relocateGuard } from './guards.js';
+import { createGuard, createChaser, updateGuards, guardTouchesPlayer, relocateGuard } from './guards.js';
 import { drawMaze, drawMinimap, fitCellSize } from './render.js';
 import { sfx, unlockAudio, toggleMute } from './audio.js';
 
 export const LEVELS = [
-  { cols: 15, rows: 13, guards: 2, guardSpeed: 1.2, timeLimit: 90, theme: themeForLevel(0) },
-  { cols: 19, rows: 15, guards: 3, guardSpeed: 1.6, timeLimit: 120, theme: themeForLevel(1) },
-  { cols: 23, rows: 17, guards: 4, guardSpeed: 1.7, timeLimit: 150, theme: themeForLevel(2) },
+  // Level 1 is the tutorial: a small maze, one slow guard, a loose timer.
+  { cols: 13, rows: 11, guards: 1, guardSpeed: 1.0, timeLimit: 120, chasers: 0, theme: themeForLevel(0) },
+  // Level 2 steps up: a bigger maze, two guards, more dead-end traps.
+  { cols: 19, rows: 15, guards: 2, guardSpeed: 1.6, timeLimit: 120, chasers: 0, theme: themeForLevel(1) },
+  // Level 3 is the hunt: the biggest maze, three fast patrol guards plus one
+  // chaser that re-paths toward the player (see guards.js).
+  { cols: 23, rows: 17, guards: 3, guardSpeed: 1.9, timeLimit: 150, chasers: 1, chaserSpeed: 2.3, theme: themeForLevel(2) },
 ];
 const KEYS_PER_LEVEL = 3;
 const START_LIVES = 3;
@@ -47,13 +51,20 @@ export function createGame(elements) {
     levelClearAt: 0,
     runStartedAt: 0,
     totalSeconds: 0,
+    trail: [], // recent player positions for the light trail ({x, y, at})
+    clickMark: null, // last click point in canvas px {x, y, at} + path cells
+    bannerUntil: 0, // the one-line goal banner shows until this time
+    flashUntil: 0, // level-start flash fades until this time
   };
 
   const input = createInput(canvas, (px, py) => {
     if (state.phase !== 'playing' || !state.maze) return;
     const path = pathForClick(state.maze, state.cell, px, py,
       [state.player.cellX, state.player.cellY]);
-    if (path.length > 0) state.pathQueue = path;
+    if (path.length > 0) {
+      state.pathQueue = path;
+      state.clickMark = { x: px, y: py, at: performance.now(), path };
+    }
   });
 
   function setOverlay(title, text, button, stats) {
@@ -90,6 +101,11 @@ export function createGame(elements) {
       banned.push(cell);
       guards.push(createGuard(maze, rng, cell, cfg.guardSpeed, 6 + i * 2));
     }
+    for (let i = 0; i < (cfg.chasers || 0); i++) {
+      const cell = pickFarCell(maze, rng, start, 8, banned);
+      banned.push(cell);
+      guards.push(createChaser(maze, rng, cell, cfg.chaserSpeed || 2.2));
+    }
     state.rng = rng;
     state.maze = maze;
     state.theme = cfg.theme;
@@ -104,6 +120,12 @@ export function createGame(elements) {
     state.timeLeft = cfg.timeLimit;
     state.lives = START_LIVES; // fresh lives each level: one bad level never ends the run
     state.invulnerableUntil = 0;
+    state.trail = [];
+    state.clickMark = null;
+    // Goal banner for the first seconds of the level (until the first key),
+    // and a quick flash so a new level reads as a new place.
+    state.bannerUntil = performance.now() + 6000;
+    state.flashUntil = performance.now() + 700;
     input.clear();
   }
 
@@ -263,8 +285,23 @@ export function createGame(elements) {
     }
     stepPlayer(dt);
     updateGuards(state.guards, dt, state.player);
+    recordTrail(nowMs);
     checkPickups();
     if (state.phase === 'playing') checkGuards(nowMs);
+  }
+
+  // Keep the last ~0.6 s of player positions for the light trail: one point
+  // every time the player has moved a visible distance since the last point.
+  function recordTrail(nowMs) {
+    const p = state.player;
+    const last = state.trail[state.trail.length - 1];
+    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 0.12) {
+      state.trail.push({ x: p.x, y: p.y, at: nowMs });
+    }
+    while (state.trail.length > 0 && nowMs - state.trail[0].at > 600) {
+      state.trail.shift();
+    }
+    if (state.trail.length > 40) state.trail.splice(0, state.trail.length - 40);
   }
 
   function render(nowMs) {
@@ -365,10 +402,37 @@ export function createGame(elements) {
     requestAnimationFrame(frame);
   }
 
+  function pauseGame() {
+    if (state.phase !== 'playing') return;
+    state.phase = 'paused';
+    setOverlay('JEDA',
+      'Permainan dijeda. Istirahat sebentar — labirin menunggu.',
+      'LANJUTKAN',
+      `Skor: ${state.score}\nLevel ${state.levelIndex + 1} · Kunci ${state.keysCollected}/${state.keysTotal}`);
+    setStatus('Dijeda — tekan P atau LANJUTKAN untuk bermain lagi.');
+  }
+
+  function resumeGame() {
+    if (state.phase !== 'paused') return;
+    state.phase = 'playing';
+    hideOverlay();
+    setStatus('Lanjut bermain.');
+  }
+
+  function restartLevel() {
+    if (state.phase !== 'playing') return;
+    buildLevel(state.levelIndex);
+    state.phase = 'playing';
+    hideOverlay();
+    setStatus(`Level ${state.levelIndex + 1} diulang dari awal.`);
+  }
+
   overlay.button.addEventListener('click', () => {
     unlockAudio();
     if (state.phase === 'title' || state.phase === 'won' || state.phase === 'lost') {
       startRun();
+    } else if (state.phase === 'paused') {
+      resumeGame();
     } else if (state.phase === 'levelClear') {
       state.levelIndex++;
       buildLevel(state.levelIndex);
@@ -386,6 +450,11 @@ export function createGame(elements) {
       const muted = toggleMute();
       setStatus(muted ? 'Suara dimatikan (M).' : 'Suara dinyalakan (M).');
     }
+    if (event.code === 'KeyP' || event.code === 'Escape') {
+      if (state.phase === 'playing') pauseGame();
+      else if (state.phase === 'paused') resumeGame();
+    }
+    if (event.code === 'KeyR') restartLevel();
   });
 
   // Title screen shows level 1 behind the overlay so the first screenshot reads well.
@@ -397,5 +466,5 @@ export function createGame(elements) {
   setStatus('Tekan MULAI atau Enter untuk bermain.');
   requestAnimationFrame(frame);
 
-  return { state, startRun, buildLevel, stage };
+  return { state, startRun, buildLevel, stage, input, pauseGame, resumeGame, restartLevel };
 }

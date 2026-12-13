@@ -18,6 +18,12 @@
   <div id="stage">
     <div id="game-wrap">
       <canvas id="game" width="840" height="640" aria-label="Labirin Cahaya: kumpulkan 3 kunci lalu capai pintu keluar"></canvas>
+      <div id="dpad" aria-label="Tombol arah di layar">
+        <button data-dir="up" aria-label="Atas">▲</button>
+        <button data-dir="left" aria-label="Kiri">◀</button>
+        <button data-dir="down" aria-label="Bawah">▼</button>
+        <button data-dir="right" aria-label="Kanan">▶</button>
+      </div>
     </div>
     <aside id="side">
       <div id="minimap-label">PETA</div>
@@ -30,7 +36,7 @@
         <div id="obj-keys">◇◇◇</div>
         <p id="obj-goal">Kumpulkan kunci (0/3), lalu capai portal.</p>
       </div>
-      <p class="legend">Klik di labirin untuk berjalan ke sana, atau pakai WASD / panah.</p>
+      <p class="legend">Klik di labirin untuk berjalan ke sana, atau pakai WASD / panah / D-pad.</p>
     </aside>
     <div id="overlay" class="screen">
       <h1 id="overlay-title">LABIRIN CAHAYA</h1>
@@ -38,8 +44,8 @@
       sebelum waktu habis. Hindari penjaga — sentuhan mereka merenggut nyawa dan waktumu.</p>
       <p id="overlay-stats"></p>
       <button id="overlay-button">MULAI</button>
-      <p class="hint">Gerak: WASD / panah, atau klik di labirin untuk berjalan ke sana.<br>
-      Suara: WebAudio (tanpa file eksternal). Level 1–3 makin besar dan makin cepat.</p>
+      <p class="hint">Gerak: WASD / panah, D-pad di layar, atau klik di labirin untuk berjalan ke sana.<br>
+      Jeda: P / Esc · Ulang level: R · Suara: M (WebAudio, tanpa file eksternal). Level 1–3 makin besar dan makin cepat.</p>
     </div>
   </div>
   <footer id="bar">

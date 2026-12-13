@@ -37,38 +37,73 @@ export function drawMaze(ctx, maze, cell, state, nowMs) {
     }
   }
 
+  // Player light trail: fading dots along the last ~0.6 s of movement, so
+  // the first seconds of play already read as motion, not a still picture.
+  for (const t of state.trail || []) {
+    const age = Math.min(1, (nowMs - t.at) / 600);
+    ctx.save();
+    ctx.globalAlpha = (1 - age) * 0.35;
+    ctx.fillStyle = theme.player;
+    ctx.beginPath();
+    ctx.arc(t.x * cell, t.y * cell, cell * 0.16 * (1 - age * 0.5), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // Exit portal: a big marked door, pulsing, always visible. Gold and open
-  // once every key is taken, locked with a cross while keys remain.
+  // once every key is taken; while keys remain it is locked — dim grey with
+  // a padlock, so the goal's state reads at a glance.
   const [ex, ey] = state.exitCell;
   const exitOpen = state.keysCollected >= state.keysTotal;
   const exCx = (ex + 0.5) * cell;
   const exCy = (ey + 0.5) * cell;
   ctx.save();
-  ctx.shadowColor = exitOpen ? '#ffd23f' : theme.glow;
-  ctx.shadowBlur = 26;
-  ctx.fillStyle = exitOpen ? '#ffd23f' : `rgba(55, 242, 255, ${pulse})`;
+  ctx.shadowColor = exitOpen ? '#ffd23f' : '#5b6b7c';
+  ctx.shadowBlur = exitOpen ? 26 : 8;
+  ctx.fillStyle = exitOpen ? '#ffd23f' : `rgba(91, 107, 124, ${0.55 + 0.2 * pulse})`;
   ctx.beginPath();
   ctx.arc(exCx, exCy, cell * 0.42, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   // Outer ring so the portal reads even at small size.
   ctx.save();
-  ctx.strokeStyle = exitOpen ? '#ffe98a' : theme.wall;
+  ctx.strokeStyle = exitOpen ? '#ffe98a' : '#8b9aa8';
   ctx.lineWidth = Math.max(2, cell * 0.06);
   ctx.globalAlpha = exitOpen ? 0.65 + 0.35 * Math.sin(nowMs / 240) : 0.8;
   ctx.beginPath();
   ctx.arc(exCx, exCy, cell * 0.52, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
-  ctx.fillStyle = '#04121a';
-  ctx.font = `bold ${Math.round(cell * 0.5)}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(exitOpen ? '→' : '✕', exCx, exCy + 1);
   if (exitOpen) {
+    ctx.fillStyle = '#04121a';
+    ctx.font = `bold ${Math.round(cell * 0.5)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('→', exCx, exCy + 1);
     ctx.fillStyle = '#ffd23f';
     ctx.font = `bold ${Math.max(11, Math.round(cell * 0.3))}px sans-serif`;
     ctx.fillText('KELUAR', exCx, exCy - cell * 0.72);
+  } else {
+    // Padlock drawn by hand (rect body + shackle arc) so it renders the
+    // same in every browser, with TERKUNCI under it while keys remain.
+    const lw = cell * 0.30;
+    const lh = cell * 0.24;
+    const lx = exCx - lw / 2;
+    const ly = exCy - lh / 2 + cell * 0.03;
+    ctx.save();
+    ctx.strokeStyle = '#dfe9f2';
+    ctx.lineWidth = Math.max(2, cell * 0.07);
+    ctx.beginPath();
+    ctx.arc(exCx, ly - cell * 0.02, lw * 0.32, Math.PI, 0);
+    ctx.stroke();
+    ctx.fillStyle = '#dfe9f2';
+    ctx.fillRect(lx, ly, lw, lh);
+    ctx.restore();
+    ctx.fillStyle = '#8b9aa8';
+    ctx.font = `bold ${Math.max(10, Math.round(cell * 0.26))}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('TERKUNCI', exCx, exCy + cell * 0.78);
   }
 
   // Keys: big golden diamonds with a sparkle, bobbing gently.
@@ -99,20 +134,23 @@ export function drawMaze(ctx, maze, cell, state, nowMs) {
     ctx.restore();
   }
 
-  // Guards: big red watchers with a danger halo and white eyes.
+  // Guards: big red watchers with a danger halo and white eyes. A chaser
+  // (level 3) is orange with a "!" — it hunts, it does not patrol.
   for (const g of state.guards) {
     const gx = (g.x + 0.5) * cell;
     const gy = (g.y + 0.5) * cell;
+    const body = g.chase ? '#ff9f1c' : '#ff4d6d';
+    const halo = g.chase ? 'rgba(255, 159, 28, 0.55)' : 'rgba(255, 77, 109, 0.55)';
     ctx.save();
-    ctx.shadowColor = '#ff4d6d';
+    ctx.shadowColor = body;
     ctx.shadowBlur = 20;
-    ctx.fillStyle = '#ff4d6d';
+    ctx.fillStyle = body;
     ctx.beginPath();
     ctx.arc(gx, gy, cell * 0.36, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 77, 109, 0.55)';
+    ctx.strokeStyle = halo;
     ctx.lineWidth = Math.max(1.5, cell * 0.05);
     ctx.beginPath();
     ctx.arc(gx, gy, cell * 0.46, 0, Math.PI * 2);
@@ -128,6 +166,13 @@ export function drawMaze(ctx, maze, cell, state, nowMs) {
     ctx.arc(gx - cell * 0.12, gy - cell * 0.06, cell * 0.045, 0, Math.PI * 2);
     ctx.arc(gx + cell * 0.12, gy - cell * 0.06, cell * 0.045, 0, Math.PI * 2);
     ctx.fill();
+    if (g.chase) {
+      ctx.fillStyle = '#ff9f1c';
+      ctx.font = `bold ${Math.round(cell * 0.5)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', gx, gy - cell * 0.62);
+    }
   }
 
   // Player: a big bright orb of light with a halo ring and a gold arrow
@@ -170,6 +215,30 @@ export function drawMaze(ctx, maze, cell, state, nowMs) {
   ctx.stroke();
   ctx.restore();
 
+  // Click feedback: an expanding ring where the player clicked, plus dots
+  // along the path the player is about to walk, so a click never feels dead.
+  if (state.clickMark && nowMs - state.clickMark.at < 700) {
+    const age = (nowMs - state.clickMark.at) / 700;
+    ctx.save();
+    ctx.globalAlpha = (1 - age) * 0.9;
+    ctx.strokeStyle = '#ffd23f';
+    ctx.lineWidth = Math.max(2, cell * 0.07);
+    ctx.beginPath();
+    ctx.arc(state.clickMark.x, state.clickMark.y, cell * (0.2 + age * 0.5), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (state.pathQueue && state.pathQueue.length > 0) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 210, 63, 0.55)';
+    for (const [cx, cy] of state.pathQueue.slice(0, 12)) {
+      ctx.beginPath();
+      ctx.arc((cx + 0.5) * cell, (cy + 0.5) * cell, Math.max(2, cell * 0.07), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // Walls last, crisp neon lines on top of everything, in the level theme.
   ctx.strokeStyle = theme.wall;
   ctx.lineWidth = Math.max(2, cell * 0.09);
@@ -190,6 +259,44 @@ export function drawMaze(ctx, maze, cell, state, nowMs) {
   }
   ctx.stroke();
   ctx.restore();
+
+  // Goal banner: one line at the top of the maze for the first seconds of a
+  // level (until the first key is taken), so a new player reads the goal
+  // without opening the README.
+  if (state.phase === 'playing' && state.keysCollected === 0
+    && nowMs < (state.bannerUntil || 0)) {
+    const text = 'Kumpulkan 3 kunci, lalu capai portal emas!';
+    ctx.save();
+    ctx.font = 'bold 17px sans-serif';
+    const tw = ctx.measureText(text).width;
+    const bw = tw + 28;
+    const bh = 32;
+    const bx = (ctx.canvas.width - bw) / 2;
+    const by = 10;
+    ctx.fillStyle = 'rgba(4, 6, 13, 0.85)';
+    ctx.strokeStyle = '#ffd23f';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffd23f';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, ctx.canvas.width / 2, by + bh / 2 + 1);
+    ctx.restore();
+  }
+
+  // Level-start flash: a quick wash of the level colour that fades in 0.7 s,
+  // so starting a new level reads as a new place.
+  if (nowMs < (state.flashUntil || 0)) {
+    const age = 1 - (state.flashUntil - nowMs) / 700;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 0.35 * (1 - age));
+    ctx.fillStyle = theme.glow;
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+  }
 }
 
 // The minimap: only explored cells are drawn, so the map fills as you go.

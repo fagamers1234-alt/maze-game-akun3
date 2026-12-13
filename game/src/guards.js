@@ -1,8 +1,12 @@
 // guards.js — patrolling guards that wander the corridors and cost the player
 // a life and time on contact. Each guard walks a loop of cells it picked by
 // random walk, turning around at the ends.
+//
+// Level 3 also fields a CHASER: a guard that re-paths toward the player with
+// BFS every half second and hunts along the shortest corridor route, so the
+// last maze feels genuinely dangerous instead of just faster.
 
-import { canStep } from './maze.js';
+import { canStep, findPath } from './maze.js';
 
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
@@ -29,6 +33,25 @@ export function createGuard(maze, rng, startCell, speedCellsPerSecond, loopLengt
     y: startCell[1],
     progress: 0, // 0..1 along the current leg
     speed: speedCellsPerSecond,
+    chase: false,
+  };
+}
+
+// A chaser hunts the player: it re-computes the shortest corridor path to
+// the player's cell every 0.5 s and walks it. It never retreats head-on —
+// the player must break line of sight or outrun it around a corner.
+export function createChaser(maze, rng, startCell, speedCellsPerSecond) {
+  return {
+    maze, // chaser re-paths with BFS, so it keeps its maze
+    path: [startCell],
+    index: 0,
+    forward: true,
+    x: startCell[0],
+    y: startCell[1],
+    progress: 0,
+    speed: speedCellsPerSecond,
+    chase: true,
+    chaseTimer: 0,
   };
 }
 
@@ -39,6 +62,10 @@ export function createGuard(maze, rng, startCell, speedCellsPerSecond, loopLengt
 // anyone it surprises from behind or around a corner.
 export function updateGuards(guards, dtSeconds, player) {
   for (const g of guards) {
+    if (g.chase) {
+      updateChaser(g, dtSeconds, player);
+      continue;
+    }
     if (g.path.length < 2) continue;
     if (player) {
       const dx = player.x - g.x;
@@ -72,6 +99,39 @@ export function updateGuards(guards, dtSeconds, player) {
   }
 }
 
+// Chaser movement: walk the current hunt path; re-path to the player's cell
+// every 0.5 s (or when the path runs out). The guard's maze is recovered
+// from the path's endpoints via the stored maze reference.
+function updateChaser(g, dtSeconds, player) {
+  g.chaseTimer -= dtSeconds;
+  const curCell = [Math.round(g.x), Math.round(g.y)];
+  if (g.chaseTimer <= 0 || g.index >= g.path.length - 1) {
+    g.chaseTimer = 0.5;
+    const target = player ? [player.cellX, player.cellY] : curCell;
+    const path = findPath(g.maze, curCell, target);
+    if (path.length >= 2) {
+      g.path = path;
+      g.index = 0;
+      g.progress = 0;
+    } else if (path.length === 1) {
+      g.path = [curCell, curCell];
+      g.index = 0;
+      g.progress = 0;
+    }
+  }
+  if (g.path.length < 2) return;
+  g.progress += g.speed * dtSeconds;
+  while (g.progress >= 1) {
+    g.progress -= 1;
+    g.index += 1;
+    if (g.index >= g.path.length - 1) { g.index = g.path.length - 1; break; }
+  }
+  const from = g.path[g.index];
+  const to = g.path[Math.min(g.index + 1, g.path.length - 1)];
+  g.x = from[0] + (to[0] - from[0]) * g.progress;
+  g.y = from[1] + (to[1] - from[1]) * g.progress;
+}
+
 // True when any guard is close enough to touch the player (cell units).
 export function guardTouchesPlayer(guards, playerCellX, playerCellY) {
   for (const g of guards) {
@@ -83,10 +143,13 @@ export function guardTouchesPlayer(guards, playerCellX, playerCellY) {
 }
 
 // After a catch, move the guard far away from the player and give it a fresh
-// patrol loop, so one guard cannot camp the same corridor forever.
+// patrol loop, so one guard cannot camp the same corridor forever. A chaser
+// stays a chaser: it is rebuilt as a hunter, not demoted to patrol.
 export function relocateGuard(maze, rng, guard, awayFromCell, speedCellsPerSecond) {
   const far = pickFarCellFrom(maze, rng, awayFromCell, 8);
-  const rebuilt = createGuard(maze, rng, far, speedCellsPerSecond, 6);
+  const rebuilt = guard.chase
+    ? createChaser(maze, rng, far, speedCellsPerSecond)
+    : createGuard(maze, rng, far, speedCellsPerSecond, 6);
   guard.path = rebuilt.path;
   guard.index = 0;
   guard.forward = true;
@@ -94,6 +157,7 @@ export function relocateGuard(maze, rng, guard, awayFromCell, speedCellsPerSecon
   guard.x = far[0];
   guard.y = far[1];
   guard.speed = speedCellsPerSecond;
+  if (guard.chase) { guard.maze = maze; guard.chaseTimer = 0; }
 }
 
 function pickFarCellFrom(maze, rng, origin, minSteps) {

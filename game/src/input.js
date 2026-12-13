@@ -1,6 +1,7 @@
 // input.js — keyboard (WASD / arrows) and mouse click-to-move input.
 // Keyboard state is polled each frame; a click asks the maze for a path and
-// hands the game a queue of cells to walk through.
+// hands the game a queue of cells to walk through. The on-screen D-pad
+// (touch) drives the same held-direction set through setDirection().
 
 import { findPath } from './maze.js';
 
@@ -45,6 +46,13 @@ export function createInput(canvas, onCanvasClick) {
       return null;
     },
     clear() { keys.clear(); },
+    // Hold or release a direction from the on-screen D-pad (same set the
+    // keyboard writes, so both controls can never fight each other).
+    setDirection(dir, on) {
+      if (!['up', 'down', 'left', 'right'].includes(dir)) return;
+      if (on) keys.add(dir);
+      else keys.delete(dir);
+    },
   };
 }
 
